@@ -1,0 +1,42 @@
+{
+  "25": {
+    "n_val": 35,
+    "rmse_full_mV": 11.093809857226265,
+    "rmse_subthresh_mV": 5.616827009695129,
+    "vp_dist": 23.647142857142864,
+    "coincidence_gamma": 0.46136134489419295,
+    "van_rossum": 3.5145453631244856,
+    "spikes_data": 434,
+    "spikes_model": 953
+  },
+  "100": {
+    "n_val": 18,
+    "rmse_full_mV": 12.743531533897432,
+    "rmse_subthresh_mV": 7.111661361063676,
+    "vp_dist": 22.138888888888868,
+    "coincidence_gamma": 0.7018537696815198,
+    "van_rossum": 2.716247954162184,
+    "spikes_data": 780,
+    "spikes_model": 646
+  },
+  "200": {
+    "n_val": 27,
+    "rmse_full_mV": 12.6507847289765,
+    "rmse_subthresh_mV": 5.196216327495135,
+    "vp_dist": 22.583333333333332,
+    "coincidence_gamma": 0.7113468274439749,
+    "van_rossum": 2.7727027038130423,
+    "spikes_data": 1138,
+    "spikes_model": 909
+  },
+  "400": {
+    "n_val": 27,
+    "rmse_full_mV": 16.704933063702008,
+    "rmse_subthresh_mV": 7.976275873435192,
+    "vp_dist": 39.57777777777778,
+    "coincidence_gamma": 0.6207407654763336,
+    "van_rossum": 4.342612505667501,
+    "spikes_data": 787,
+    "spikes_model": 1322
+  }
+}

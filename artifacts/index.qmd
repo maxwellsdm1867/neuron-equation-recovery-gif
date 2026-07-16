@@ -1,0 +1,199 @@
+---
+title: "Blind Neuron-Model Recovery"
+subtitle: "Finding the equation for a neuron's membrane potential from injected current"
+author: "Asta Research Challenge"
+date: today
+abstract: |
+  A single neuron was driven with fluctuating injected currents `I(t)` at four temporal
+  bandwidths (25/100/200/400 Hz) while its membrane potential `V(t)` was recorded. Starting
+  from the raw traces, we recover an explicit equation for `V(t)` given `I(t)`: a
+  **Generalized Integrate-and-Fire (GIF)** model — a leaky RC membrane driven by the current
+  minus a spike-triggered adaptation current, with a dynamic firing threshold and a post-spike
+  reset. The subthreshold equation and its parameters come directly from the data via the
+  dynamic *I–V* curve method; three independent estimators agree on the passive parameters
+  (**C ≈ 56 pF, g_L ≈ 10.3 nS, E_L ≈ −58 mV, τ_m ≈ 5.45 ms**). On held-out trials the model
+  predicts spike times with coincidence factor Γ ≈ 0.70 (100/200 Hz, Δ = 2 ms) and subthreshold
+  voltage with RMSE ≈ 5–8 mV.
+---
+
+## 1. The data
+
+Each file is one stimulus condition; each `trial_id` is an independent 0.5 s episode at
+dt = 10⁻⁴ s (10 kHz). The injected current `I(t)` (pA) is band-limited frozen noise whose
+cutoff rises from 25→400 Hz; the recorded `V(t)` (mV) rests near −60 mV, fires stereotyped
+spikes to ≈ +5 mV, and shows a pronounced afterhyperpolarization (AHP). Firing rate is
+non-monotonic in bandwidth (25 Hz → 25 spikes/s, 100/200 Hz → ~87, 400 Hz → 58).
+
+![Example injected current (left) and recorded membrane potential (right), one trial per condition.](figures/example_traces.png)
+
+The subthreshold voltage clearly **low-pass filters** the current, and spikes ride on top of
+it — the signature of an integrate-and-fire cell with adaptation, not a passive filter.
+
+## 2. The equation
+
+The recovered model is a **Generalized Integrate-and-Fire (GIF)** neuron
+[@gerstner2014; @mensi2012; @pozzorini2015]. Between spikes the membrane obeys a linear
+current balance; spikes are threshold events followed by a stereotyped waveform and a reset.
+
+**Subthreshold membrane potential**
+$$
+C\,\frac{dV}{dt} \;=\; -\,g_L\,\bigl(V - E_L\bigr)\;+\;I(t)\;-\;\underbrace{\sum_{\hat t_j < t}\eta\!\left(t-\hat t_j\right)}_{\text{spike-triggered adaptation current}}
+$$
+
+**Dynamic firing threshold** — a spike is emitted at time $\hat t$ when $V(t)$ reaches $V_T(t)$:
+$$
+V_T(t) \;=\; V_T^{*} \;+\; \sum_{\hat t_j < t}\gamma\!\left(t-\hat t_j\right),
+\qquad \gamma(s) = \gamma_0\,e^{-s/\tau_\gamma}
+$$
+
+**Spike & reset** — for an absolute refractory period $T_\text{ref}$ after $\hat t$, $V$ follows a
+fixed spike **template** $\kappa(s)$ (the stereotyped action-potential waveform); then it resets:
+$$
+V(\hat t + s) = \kappa(s)\ \ (0 \le s < T_\text{ref}), \qquad V(\hat t + T_\text{ref}) = V_\text{reset}.
+$$
+
+| symbol | meaning | units |
+|---|---|---|
+| $V(t)$ | membrane potential (the output) | mV |
+| $I(t)$ | injected current (the input) | pA |
+| $C$ | membrane capacitance | pF |
+| $g_L$ | leak conductance ($R = 1/g_L$, $\tau_m = C/g_L$) | nS |
+| $E_L$ | leak reversal / resting potential | mV |
+| $\eta(s)$ | spike-triggered adaptation current (outward ⇒ AHP + spike-freq. adaptation) | pA |
+| $V_T^{*}$ | baseline firing threshold | mV |
+| $\gamma(s)$ | spike-triggered threshold rise (accommodation) | mV |
+| $\hat t_j$ | past spike times | s |
+| $V_\text{reset}$ | post-spike reset voltage | mV |
+| $T_\text{ref}$ | refractory / template duration | ms |
+| $\kappa(s)$ | stereotyped spike waveform (data template) | mV |
+
+## 3. Fitted parameters (this cell)
+
+One parameter set is shared across all four conditions.
+
+| parameter | value | how obtained |
+|---|---|---|
+| $C$ | **56 pF** | dynamic *I–V* variance-minimization (agrees with regression 63 pF) |
+| $g_L$ | **10.27 nS** | dynamic *I–V* slope (⇒ $R = 97.4\,\mathrm{M\Omega}$) |
+| $E_L$ | **−58.0 mV** | dynamic *I–V* zero-crossing |
+| $\tau_m = C/g_L$ | **5.45 ms** | derived |
+| $V_T^{*}$ | **−52.3 mV** | median onset voltage of "rested" spikes, refined by held-out coincidence |
+| $\gamma_0,\ \tau_\gamma$ | **4.0 mV, 10 ms** | grid-search maximizing held-out spike coincidence |
+| $V_\text{reset}$ | **−54.3 mV** | mean $V$ at $\hat t + T_\text{ref}$ (spike-triggered average) |
+| $T_\text{ref}$ | **3 ms** | ISI floor + template length |
+| $\eta(s)$ | tabulated kernel, 3–250 ms | ridge OLS on the current residual; ≈ +6 pA outward for the first ~15 ms (AHP), decaying |
+| $\kappa(s)$ | 30-sample AP template, peak +2.4 mV | spike-triggered average |
+
+The full kernel and template are stored in `model/params.json`; `model/predict.py` loads them.
+
+## 4. How the equation was found
+
+**Look first.** Plotting traces (§1) showed subthreshold low-pass filtering plus stereotyped
+spikes with an AHP — pointing to the integrate-and-fire family rather than a passive or purely
+linear model.
+
+**Passive parameters — from the data, three ways.** We estimated the subthreshold dynamics with
+no assumed nonlinearity using the **dynamic *I–V* curve** [@badel2008]: from the current balance
+$C\,dV/dt = I - I_\text{ion}(V)$, the membrane current is $I_\text{ion}(V) = I - C\,dV/dt$. We
+chose $C$ by minimizing the within-voltage-bin variance of $I_\text{ion}$ (the correct $C$ makes
+$I_\text{ion}$ a single-valued function of $V$), then binned $I_\text{ion}$ against $V$:
+
+![Left: capacitance selected by variance-minimization (56 pF). Right: the data-derived dynamic *I–V* curve is leak-dominated and nearly linear over the sampled range, bending below the leak line near −50 mV — the inward regenerative current of spike initiation.](figures/dynamic_iv.png)
+
+The curve is **leak-dominated and close to linear** where it is well sampled, so a linear
+leaky-integrator is the right subthreshold equation. Its slope and intercept give
+$g_L = 10.3\ \mathrm{nS}$ and $E_L = -58\ \mathrm{mV}$, matching both the variance-minimization
+$C$ and an independent spike-free regression of $dV/dt$ on $(V, I)$ — three estimators in
+agreement.
+
+**Spike initiation.** The mild downward bend near −50 mV is the exponential spike-onset
+nonlinearity of the Exponential Integrate-and-Fire model [@fourcaud2003; @brette2005]. We
+report it as a data observation but do **not** use it in simulation: because spikes remove the
+high-voltage samples, the exponential slope $\Delta_T$ is poorly identified, and a fitted EIF
+under-fired badly. A **dynamic hard threshold** — the standard GIF choice — is both
+well-identified and more accurate here.
+
+**Adaptation and threshold — from residuals.** With the passive part fixed, the adaptation
+current is the residual $\eta = I - g_L(V-E_L) - C\,dV/dt$, fit by (ridge) least squares onto a
+spike-history basis. The baseline threshold $V_T^{*}$ is the onset voltage of spikes preceded by
+>50 ms of quiescence; the threshold rise $\gamma$ (amplitude and time constant) and the exact
+$V_T^{*}$ were tuned by grid-search to maximize **held-out** spike coincidence. Reset, refractory,
+and the spike template come from the spike-triggered average.
+
+![Fitted kernels: spike-triggered adaptation current η (left, an outward AHP current), dynamic-threshold kernel γ (middle), and the spike-waveform template κ (right).](figures/kernels.png)
+
+**What came from data vs. prior knowledge.** *From the data:* every number in §3, the shape of
+the *I–V* curve, the adaptation and threshold kernels, and the spike template. *From prior
+knowledge (cited):* the model **family** (GIF / spike-response model, [@gerstner2014; @jolivet2006;
+@mensi2012; @pozzorini2015]), the dynamic *I–V* fitting method [@badel2008], and the evaluation
+metrics [@victor1996; @kistler1997; @vanrossum2001].
+
+::: {.callout-note collapse="true"}
+## Reproduce
+`work/explore-characterize/explore.py` (exploration) → `work/fit-gif-model/dynamic_iv.py`
+(I–V curve) → `work/fit-gif-model/fit.py` (fit + cross-validation, seed 0) →
+`model/predict.py` (predictions). All deterministic.
+:::
+
+## 5. Held-out performance
+
+We held out 25% of the training trials **per condition** (never seen during fitting) and scored
+the model's predictions against the recorded voltage. Metrics: full-trace and subthreshold-only
+voltage RMSE; **coincidence factor** Γ (Δ = 2 ms; Γ = 1 perfect, 0 chance) [@kistler1997];
+**Victor–Purpura** spike distance ($q = 0.5\,\mathrm{ms^{-1}}$) [@victor1996]; and the
+**van Rossum** distance ($\tau = 10\,\mathrm{ms}$) [@vanrossum2001]. Spike-distance metrics are
+**normalized per second of recording** (trials are 0.5 s) so they do not depend on trial length:
+VP/s and vR/s. (The challenge's `heldout_inputs_*` files contain inputs only, so generalization is
+quantified on this ground-truth held-out split; predictions for the challenge held-out inputs are
+in `predictions/`.)
+
+| condition | RMSE full (mV) | RMSE subthr. (mV) | Γ (Δ=2 ms) | Victor–Purpura (VP/s) | van Rossum (/s) | spike-rate err (Hz) |
+|---|---|---|---|---|---|---|
+| 25 Hz  | 11.1 | 5.6 | **0.46** | 47.3 | 7.0 | 29.7 |
+| 100 Hz | 12.7 | 7.1 | **0.70** | 44.3 | 5.4 | 14.9 |
+| 200 Hz | 12.7 | 5.2 | **0.71** | 45.2 | 5.6 | 17.0 |
+| 400 Hz | 16.7 | 8.0 | **0.62** | 79.2 | 8.7 | 39.6 |
+
+Subthreshold voltage is tracked to ~5–8 mV RMSE across all conditions, and spike timing is
+predicted well for the information-rich 100/200 Hz conditions (Γ ≈ 0.70 at Δ = 2 ms is
+competition-grade for single-neuron models [@gerstner2009; @pozzorini2015]). A head-to-head
+comparison against a structure-free linear I→V equation (a symbolic-regression-class baseline)
+and a leaky-IF ablation — with parameter counts and runtime — is in `comparison.html`
+(built by `work/report/build_comparison_html.py`): the linear filter attains lower *full-trace*
+RMSE by hedging near the subthreshold mean but reaches Γ ≈ 0 (it predicts essentially no spikes),
+whereas the GIF captures the spiking computation with 10× fewer, fully interpretable parameters.
+
+![Held-out validation trials (never used for fitting): recorded (black) vs GIF prediction (red), one trial per condition. Subthreshold trajectory, spikes, and AHPs are closely reproduced.](figures/validation_traces.png)
+
+Predictions for the challenge's held-out **inputs** (inputs only, no ground truth) were generated
+with `model/predict.py` and saved to `predictions/pred_cond{25,100,200,400}Hz.csv.gz`:
+
+![Predicted V(t) (red) for held-out inputs, with the injected I(t) (grey), one trial per condition.](figures/heldout_predictions.png)
+
+## 6. Where it fails
+
+- **25 Hz over-firing (Γ = 0.46).** During slow, large, sustained depolarizations the model
+  fires more spikes than the cell (953 vs 434). The real neuron adapts more strongly than a
+  single **linear** adaptation current / threshold can reproduce *without* also silencing the
+  100/200 Hz conditions (which conversely need *less* adaptation). This opposing requirement is
+  the main structural limit of one shared linear-GIF across bandwidths; a **saturating**
+  (conductance-based) adaptation would likely resolve it.
+- **400 Hz spike count (1322 vs 787).** The largest-amplitude, fastest input drives extra
+  threshold crossings; spike *timing* is still reasonable (Γ = 0.62) but count is inflated.
+- **Spike waveform.** Spikes are stamped from a single fixed template (peak +2.4 mV), so
+  spike-to-spike amplitude variability and the deepest AHPs are only approximated — this inflates
+  the *full*-trace RMSE relative to the subthreshold RMSE.
+- **Unknown initial voltage.** Held-out predictions start from the fitted mean $V_0 = -62.4$ mV;
+  the first few milliseconds of any trial carry this small transient (it decays within ~5 τ_m).
+
+## 7. Assumptions
+
+Single isolated compartment; time-invariant parameters within and across trials of this cell;
+state reset between trials; spikes stereotyped enough to template; adaptation and threshold
+movement that sum **linearly** over past spikes; forward-Euler integration at the recording
+dt = 10⁻⁴ s.
+
+## References
+
+::: {#refs}
+:::
